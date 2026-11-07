@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Downloader</title>
+<style>
+  :root {
+    --bg: #f6f7fb; --card: #ffffff; --text: #14161f; --muted: #6b7280;
+    --border: #e4e6ee; --accent: #5b5bf0; --accent-text: #ffffff; --danger: #d92d3a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1016; --card: #171a23; --text: #eef0f6; --muted: #98a0b3;
+      --border: #272b38; --accent: #7c7cff; --accent-text: #0e1016; --danger: #ff6b76;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.5; padding: 24px 16px 48px;
+  }
+  main { max-width: 680px; margin: 0 auto; }
+  h1 { font-size: 1.8rem; margin: 16px 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 16px; margin-bottom: 16px;
+  }
+  .row { display: flex; gap: 8px; }
+  input[type=url], select {
+    flex: 1; min-width: 0; padding: 12px 14px; font-size: 1rem;
+    border-radius: 10px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text);
+  }
+  button {
+    padding: 12px 18px; font-size: 1rem; font-weight: 600; cursor: pointer;
+    border: 0; border-radius: 10px; background: var(--accent); color: var(--accent-text);
+  }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .error { color: var(--danger); margin: 12px 0 0; display: none; }
+  #result { display: none; }
+  .thumb { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 12px; background: var(--border); }
+  .title { font-weight: 700; font-size: 1.1rem; margin: 12px 0 2px; word-break: break-word; }
+  .uploader { color: var(--muted); margin: 0 0 12px; }
+  .badge {
+    display: inline-block; font-size: .75rem; font-weight: 700; text-transform: uppercase;
+    padding: 2px 8px; border-radius: 999px; background: var(--accent); color: var(--accent-text);
+    margin-bottom: 8px;
+  }
+  .meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-bottom: 16px; }
+  .meta div { background: var(--bg); border-radius: 10px; padding: 8px 10px; }
+  .meta b { display: block; font-size: 1.05rem; }
+  .meta span { color: var(--muted); font-size: .8rem; }
+  .toggle { display: flex; gap: 8px; margin-bottom: 12px; }
+  .toggle label {
+    flex: 1; text-align: center; padding: 10px; border-radius: 10px; cursor: pointer;
+    border: 1px solid var(--border); font-weight: 600;
+  }
+  .toggle input { display: none; }
+  .toggle input:checked + span { color: var(--accent); }
+  .toggle label:has(input:checked) { border-color: var(--accent); }
+  #dlBtn { width: 100%; margin-top: 12px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+  .stats b { display: block; font-size: 1.3rem; }
+  .stats span { color: var(--muted); font-size: .8rem; }
+  .notice { color: var(--muted); font-size: .8rem; text-align: center; margin-top: 24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Video Downloader</h1>
+  <p class="sub">Paste a YouTube, Instagram or TikTok link.</p>
+
+  <form class="card" id="form">
+    <div class="row">
+      <input type="url" id="url" placeholder="https://..." required autocomplete="off">
+      <button type="submit" id="fetchBtn">Fetch</button>
+    </div>
+    <p class="error" id="error"></p>
+  </form>
+
+  <section class="card" id="result">
+    <img class="thumb" id="thumb" alt="" referrerpolicy="no-referrer">
+    <div class="title" id="title"></div>
+    <p class="uploader" id="uploader"></p>
+    <span class="badge" id="platform"></span>
+
+    <div class="meta">
+      <div><b id="views">-</b><span>Views</span></div>
+      <div><b id="likes">-</b><span>Likes</span></div>
+      <div><b id="comments">-</b><span>Comments</span></div>
+      <div><b id="duration">-</b><span>Duration</span></div>
+      <div><b id="date">-</b><span>Uploaded</span></div>
+    </div>
+
+    <div class="toggle">
+      <label><input type="radio" name="type" value="video" checked><span>Video (MP4)</span></label>
+      <label><input type="radio" name="type" value="audio"><span>Audio (MP3)</span></label>
+    </div>
+    <select id="quality" aria-label="Quality"></select>
+    <button id="dlBtn" type="button">Download</button>
+    <p class="error" id="dlError"></p>
+  </section>
+
+  <section class="card">
+    <div class="stats">
+      <div><b id="sVisits">0</b><span>Site visits</span></div>
+      <div><b id="sLookups">0</b><span>Links checked</span></div>
+      <div><b id="sDownloads">0</b><span>Downloads</span></div>
+    </div>
+  </section>
+
+  <p class="notice">Only download content you own or have permission to save.
+    You are responsible for following each platform's terms and copyright law.</p>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const nf = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+let current = null;
+
+const fmtNum = (n) => (n == null ? "-" : nf.format(n));
+const fmtSize = (b) => (b ? "~" + (b / 1048576 >= 1024 ? (b / 1073741824).toFixed(1) + " GB" : Math.round(b / 1048576) + " MB") : "");
+const fmtDate = (d) => {
+  if (!d || d.length !== 8) return "-";
+  return new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+};
+const fmtDuration = (s) => {
+  if (!s) return "-";
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(sec).padStart(2, "0");
+};
+function showError(el, msg) { el.textContent = msg || ""; el.style.display = msg ? "block" : "none"; }
+
+async function loadStats() {
+  try {
+    const s = await (await fetch("/api/stats")).json();
+    $("sVisits").textContent = nf.format(s.visits);
+    $("sLookups").textContent = nf.format(s.lookups);
+    $("sDownloads").textContent = nf.format(s.downloads);
+  } catch (e) {}
+}
+
+function buildQualities() {
+  const sel = $("quality");
+  const audio = document.querySelector("input[name=type]:checked").value === "audio";
+  sel.innerHTML = "";
+  sel.disabled = audio;
+  if (audio) { sel.add(new Option("Best available (MP3 192 kbps)", "best")); return; }
+  sel.add(new Option("Best available", "best"));
+  (current?.qualities || []).forEach((q) => {
+    sel.add(new Option(q.height + "p " + fmtSize(q.size), String(q.height)));
+  });
+}
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  showError($("error"), ""); showError($("dlError"), "");
+  $("result").style.display = "none";
+  $("fetchBtn").disabled = true; $("fetchBtn").textContent = "Loading...";
+  try {
+    const res = await fetch("/api/info", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: $("url").value.trim() }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Request failed.");
+    current = data;
+    $("thumb").style.display = data.thumbnail ? "block" : "none";
+    $("thumb").src = data.thumbnail || "";
+    $("title").textContent = data.title;
+    $("uploader").textContent = data.uploader;
+    $("platform").textContent = data.platform;
+    $("views").textContent = fmtNum(data.view_count);
+    $("likes").textContent = fmtNum(data.like_count);
+    $("comments").textContent = fmtNum(data.comment_count);
+    $("duration").textContent = data.duration_string || fmtDuration(data.duration);
+    $("date").textContent = fmtDate(data.upload_date);
+    buildQualities();
+    $("dlBtn").disabled = data.too_long;
+    if (data.too_long) showError($("dlError"), `Videos longer than ${data.max_minutes} minutes can't be downloaded here.`);
+    $("result").style.display = "block";
+    loadStats();
+  } catch (err) {
+    showError($("error"), err.message);
+  } finally {
+    $("fetchBtn").disabled = false; $("fetchBtn").textContent = "Fetch";
+  }
+});
+
+document.querySelectorAll("input[name=type]").forEach((r) => r.addEventListener("change", buildQualities));
+
+$("dlBtn").addEventListener("click", async () => {
+  if (!current) return;
+  showError($("dlError"), "");
+  const btn = $("dlBtn");
+  btn.disabled = true; btn.textContent = "Preparing download... (can take a minute)";
+  try {
+    const params = new URLSearchParams({
+      url: $("url").value.trim(),
+      type: document.querySelector("input[name=type]:checked").value,
+      quality: $("quality").value,
+    });
+    const res = await fetch("/api/download?" + params);
+    if (!res.ok) {
+      let msg = "Download failed.";
+      try { msg = (await res.json()).error || msg; } catch (e) {}
+      throw new Error(msg);
+    }
+    const cd = res.headers.get("Content-Disposition") || "";
+    const star = cd.match(/filename\*=UTF-8''([^;]+)/i);
+    const plain = cd.match(/filename="?([^";]+)"?/i);
+    const name = star ? decodeURIComponent(star[1]) : plain ? plain[1] : "video.mp4";
+    const blob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    loadStats();
+  } catch (err) {
+    showError($("dlError"), err.message);
+  } finally {
+    btn.disabled = false; btn.textContent = "Download";
+  }
+});
+
+loadStats();
+</script>
+</body>
+</html>
