@@ -66,26 +66,163 @@
   .stats b { display: block; font-size: 1.3rem; }
   .stats span { color: var(--muted); font-size: .8rem; }
   .notice { color: var(--muted); font-size: .8rem; text-align: center; margin-top: 24px; }
+
+  /* ===== Design polish (additive) ===== */
+  :root { --accent2: #8b5cf6; }
+  @media (prefers-color-scheme: dark) { :root { --accent2: #b79cff; } }
+
+  body {
+    background:
+      radial-gradient(800px 360px at 50% -120px, color-mix(in srgb, var(--accent) 24%, transparent), transparent),
+      var(--bg);
+    background-repeat: no-repeat;
+    background-color: var(--bg);
+  }
+  h1 { display: flex; align-items: center; letter-spacing: -0.02em; }
+  .gradient-text {
+    background: linear-gradient(90deg, var(--text) 30%, var(--accent));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .logo {
+    display: inline-grid; place-items: center; width: 40px; height: 40px; margin-right: 12px;
+    border-radius: 12px; color: var(--accent-text);
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+  .sub { margin-bottom: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 600;
+    padding: 4px 11px; border-radius: 999px; background: var(--card); border: 1px solid var(--border);
+  }
+  .chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
+  .chip.yt { --dot: #ff0033; } .chip.ig { --dot: #e1306c; } .chip.tt { --dot: #25f4ee; }
+
+  .card {
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .10);
+    transition: border-color .2s ease, transform .2s ease;
+  }
+  .card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+  input[type=url]:focus, select:focus {
+    outline: none; border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+  button {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 35%, transparent);
+    transition: transform .15s ease, box-shadow .15s ease, opacity .15s ease;
+  }
+  button:not(:disabled):hover { transform: translateY(-1px); }
+  button:not(:disabled):active { transform: scale(.98); }
+  button.loading::after {
+    content: ""; display: inline-block; width: 14px; height: 14px; margin-left: 8px;
+    border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+    vertical-align: -2px; animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  #result { animation: rise .35s ease both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  .thumb { box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+  .meta div { border: 1px solid var(--border); }
+  .meta b { color: var(--accent); }
+
+  .badge[data-p="youtube"] { background: #ff0033; color: #fff; }
+  .badge[data-p="instagram"] { background: linear-gradient(45deg, #f09433, #dc2743, #bc1888); color: #fff; }
+  .badge[data-p="tiktok"] { background: linear-gradient(135deg, #25f4ee, #fe2c55); color: #000; }
+
+  .toggle label { transition: background .2s ease, border-color .2s ease; }
+  .toggle label:has(input:checked) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .stats b {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+
+  /* ===== Extra features styling (additive) ===== */
+  .under { margin-top: 8px; }
+  .under .ghost { margin-left: -8px; }
+  .ghost {
+    background: none; box-shadow: none; color: var(--accent); padding: 4px 8px; font-size: .85rem;
+    font-weight: 600; border-radius: 8px; text-decoration: none; display: inline-block; cursor: pointer;
+  }
+  button.ghost:not(:disabled):hover, a.ghost:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); transform: none; }
+  .tools { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: middle; }
+
+  .chip.active { border-color: var(--dot); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot) 25%, transparent); }
+
+  .recent-head { display: flex; justify-content: space-between; align-items: center; }
+  .recent-item {
+    display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; margin-top: 8px;
+    padding: 10px 12px; border-radius: 10px; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); box-shadow: none; font-weight: 500; font-size: .92rem;
+  }
+  .recent-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--accent); }
+  .dot.youtube { background: #ff0033; } .dot.instagram { background: #e1306c; } .dot.tiktok { background: #25f4ee; }
+
+  h2 { font-size: 1.05rem; margin: 0 0 12px; }
+  .howto { border-left: 4px solid var(--accent); }
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+  .steps li { display: flex; gap: 12px; align-items: flex-start; }
+  .steps p { margin: 2px 0 0; color: var(--muted); font-size: .9rem; }
+  .steps i { font-style: normal; font-weight: 600; color: var(--text); }
+  .num { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #fff; }
+  .n1 { background: linear-gradient(135deg, #6366f1, #8b5cf6); }
+  .n2 { background: linear-gradient(135deg, #ec4899, #f43f5e); }
+  .n3 { background: linear-gradient(135deg, #10b981, #06b6d4); }
+
+  .faq details { border-top: 1px solid var(--border); padding: 12px 0; }
+  .faq details:first-of-type { border-top: 0; padding-top: 0; }
+  .faq summary { cursor: pointer; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: 8px; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::after { content: "+"; color: var(--accent); font-weight: 800; }
+  .faq details[open] summary::after { content: "\2212"; }
+  .faq p { margin: 8px 0 0; color: var(--muted); font-size: .9rem; }
+
+  .theme { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 22px; color: var(--muted); font-size: .8rem; }
+  .swatches { display: flex; gap: 10px; }
+  .swatch { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid transparent; box-shadow: none; cursor: pointer; }
+  .swatch.on { border-color: var(--text); }
+
+  .confetti {
+    position: fixed; width: 8px; height: 12px; border-radius: 2px; pointer-events: none; z-index: 50;
+    animation: pop .9s ease-out forwards;
+  }
+  @keyframes pop { to { transform: translate(var(--dx), calc(var(--dy) + 140px)) rotate(var(--rot)); opacity: 0; } }
 </style>
 </head>
 <body>
 <main>
-  <h1>Video Downloader</h1>
+  <h1><span class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></span><span class="gradient-text">Video Downloader</span></h1>
   <p class="sub">Paste a YouTube, Instagram or TikTok link.</p>
+  <div class="chips"><span class="chip yt">YouTube</span><span class="chip ig">Instagram</span><span class="chip tt">TikTok</span></div>
 
   <form class="card" id="form">
     <div class="row">
       <input type="url" id="url" placeholder="https://..." required autocomplete="off">
       <button type="submit" id="fetchBtn">Fetch</button>
     </div>
+    <div class="under"><button type="button" class="ghost" id="pasteBtn">Paste from clipboard</button></div>
     <p class="error" id="error"></p>
   </form>
+
+  <section class="card recent" id="recent" hidden>
+    <div class="recent-head"><b>Recent</b><button type="button" class="ghost" id="clearRecent">Clear</button></div>
+    <div id="recentList"></div>
+  </section>
 
   <section class="card" id="result">
     <img class="thumb" id="thumb" alt="" referrerpolicy="no-referrer">
     <div class="title" id="title"></div>
     <p class="uploader" id="uploader"></p>
     <span class="badge" id="platform"></span>
+    <span class="tools">
+      <a class="ghost" id="thumbLink" target="_blank" rel="noopener">Save thumbnail</a>
+      <button type="button" class="ghost" id="copyTitle">Copy title</button>
+    </span>
 
     <div class="meta">
       <div><b id="views">-</b><span>Views</span></div>
@@ -104,6 +241,24 @@
     <p class="error" id="dlError"></p>
   </section>
 
+  <section class="card howto">
+    <h2>How to use</h2>
+    <ol class="steps">
+      <li><span class="num n1">1</span><div><b>Copy the link</b><p>Open YouTube, Instagram or TikTok, tap <i>Share</i>, then <i>Copy link</i>.</p></div></li>
+      <li><span class="num n2">2</span><div><b>Paste and fetch</b><p>Paste it above (or tap <i>Paste from clipboard</i>) and press Fetch.</p></div></li>
+      <li><span class="num n3">3</span><div><b>Pick and download</b><p>Choose Video (MP4) or Audio (MP3), select a quality, then tap Download.</p></div></li>
+    </ol>
+  </section>
+
+  <section class="card faq">
+    <h2>Questions</h2>
+    <details><summary>Which links work?</summary><p>Links to a single video: YouTube videos and Shorts, Instagram Reels and posts, and TikToks. Playlists, profiles and private videos can't be downloaded.</p></details>
+    <details><summary>How do I get just the audio?</summary><p>Switch to Audio (MP3) before tapping Download. You get the sound as an MP3 file.</p></details>
+    <details><summary>Why is my download taking a while?</summary><p>The server fetches and converts the video first. Long or HD videos can take a minute or more.</p></details>
+    <details><summary>Why are some numbers shown as a dash?</summary><p>Some platforms hide views, likes or duration. A dash means that info wasn't available.</p></details>
+    <details><summary>Why did YouTube show an error?</summary><p>YouTube sometimes blocks requests from servers. Try again in a little while.</p></details>
+  </section>
+
   <section class="card">
     <div class="stats">
       <div><b id="sVisits">0</b><span>Site visits</span></div>
@@ -112,8 +267,7 @@
     </div>
   </section>
 
-  <p class="notice">Only download content you own or have permission to save.
-    You are responsible for following each platform's terms and copyright law.</p>
+<div class="theme"><span>Color</span><div id="swatches" class="swatches"></div></div>
 </main>
 
 <script>
@@ -151,7 +305,7 @@ function buildQualities() {
   if (audio) { sel.add(new Option("Best available (MP3 192 kbps)", "best")); return; }
   sel.add(new Option("Best available", "best"));
   (current?.qualities || []).forEach((q) => {
-    sel.add(new Option(q.height + "p " + fmtSize(q.size), String(q.height)));
+    sel.add(new Option(q.height + "p" + (q.height >= 2160 ? " 4K" : q.height >= 1080 ? " Full HD" : q.height >= 720 ? " HD" : "") + " " + fmtSize(q.size), String(q.height)));
   });
 }
 
@@ -159,7 +313,7 @@ $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
   showError($("error"), ""); showError($("dlError"), "");
   $("result").style.display = "none";
-  $("fetchBtn").disabled = true; $("fetchBtn").textContent = "Loading...";
+  $("fetchBtn").disabled = true; $("fetchBtn").textContent = "Loading..."; $("fetchBtn").classList.add("loading");
   try {
     const res = await fetch("/api/info", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -173,6 +327,7 @@ $("form").addEventListener("submit", async (e) => {
     $("title").textContent = data.title;
     $("uploader").textContent = data.uploader;
     $("platform").textContent = data.platform;
+    $("platform").dataset.p = data.platform;
     $("views").textContent = fmtNum(data.view_count);
     $("likes").textContent = fmtNum(data.like_count);
     $("comments").textContent = fmtNum(data.comment_count);
@@ -182,11 +337,12 @@ $("form").addEventListener("submit", async (e) => {
     $("dlBtn").disabled = data.too_long;
     if (data.too_long) showError($("dlError"), `Videos longer than ${data.max_minutes} minutes can't be downloaded here.`);
     $("result").style.display = "block";
+    afterFetch(data);
     loadStats();
   } catch (err) {
     showError($("error"), err.message);
   } finally {
-    $("fetchBtn").disabled = false; $("fetchBtn").textContent = "Fetch";
+    $("fetchBtn").disabled = false; $("fetchBtn").textContent = "Fetch"; $("fetchBtn").classList.remove("loading");
   }
 });
 
@@ -196,7 +352,7 @@ $("dlBtn").addEventListener("click", async () => {
   if (!current) return;
   showError($("dlError"), "");
   const btn = $("dlBtn");
-  btn.disabled = true; btn.textContent = "Preparing download... (can take a minute)";
+  btn.disabled = true; btn.textContent = "Preparing download... (can take a minute)"; btn.classList.add("loading");
   try {
     const params = new URLSearchParams({
       url: $("url").value.trim(),
@@ -219,15 +375,133 @@ $("dlBtn").addEventListener("click", async () => {
     a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    celebrate();
     loadStats();
   } catch (err) {
     showError($("dlError"), err.message);
   } finally {
-    btn.disabled = false; btn.textContent = "Download";
+    btn.disabled = false; btn.textContent = "Download"; btn.classList.remove("loading");
   }
 });
 
+// ===== extras: platform detect, paste, recent, theme, confetti =====
+function detect(u) {
+  try {
+    const h = new URL(u).hostname.toLowerCase();
+    if (/(^|\.)(youtube\.com|youtu\.be)$/.test(h)) return "yt";
+    if (/(^|\.)instagram\.com$/.test(h)) return "ig";
+    if (/(^|\.)tiktok\.com$/.test(h)) return "tt";
+  } catch (e) {}
+  return "";
+}
+$("url").addEventListener("input", () => {
+  const k = detect($("url").value.trim());
+  document.querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", !!k && c.classList.contains(k)));
+});
+
+$("pasteBtn").addEventListener("click", async () => {
+  try {
+    const text = (await navigator.clipboard.readText()).trim();
+    if (!text) throw new Error("empty");
+    $("url").value = text;
+    $("url").dispatchEvent(new Event("input"));
+    $("form").requestSubmit();
+  } catch (e) {
+    showError($("error"), "Couldn't read the clipboard. Paste the link into the box instead.");
+  }
+});
+
+const RK = "recentLinks";
+const loadRecent = () => { try { return JSON.parse(localStorage.getItem(RK)) || []; } catch (e) { return []; } };
+const storeRecent = (a) => { try { localStorage.setItem(RK, JSON.stringify(a)); } catch (e) {} };
+
+function renderRecent() {
+  const items = loadRecent(), box = $("recentList");
+  box.innerHTML = "";
+  $("recent").hidden = !items.length;
+  items.forEach((it) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "recent-item";
+    const dot = document.createElement("i"); dot.className = "dot " + it.platform;
+    const t = document.createElement("span"); t.textContent = it.title;
+    b.append(dot, t);
+    b.addEventListener("click", () => {
+      $("url").value = it.url;
+      $("url").dispatchEvent(new Event("input"));
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      $("form").requestSubmit();
+    });
+    box.appendChild(b);
+  });
+}
+$("clearRecent").addEventListener("click", () => { storeRecent([]); renderRecent(); });
+
+function afterFetch(data) {
+  $("thumbLink").href = data.thumbnail || "#";
+  $("thumbLink").style.display = data.thumbnail ? "" : "none";
+  const url = $("url").value.trim();
+  const items = loadRecent().filter((i) => i.url !== url);
+  items.unshift({ url, title: data.title, platform: data.platform });
+  storeRecent(items.slice(0, 5));
+  renderRecent();
+}
+
+$("copyTitle").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText((current && current.title) || "");
+    $("copyTitle").textContent = "Copied!";
+    setTimeout(() => { $("copyTitle").textContent = "Copy title"; }, 1500);
+  } catch (e) {}
+});
+
+const THEMES = {
+  indigo: null,
+  pink: ["#ec4899", "#f472b6", "#2a0715"],
+  emerald: ["#10b981", "#34d399", "#04140e"],
+  orange: ["#f97316", "#fbbf24", "#1a0f00"],
+  cyan: ["#06b6d4", "#22d3ee", "#03181c"],
+};
+function applyTheme(name) {
+  const r = document.documentElement.style, t = THEMES[name];
+  if (t) {
+    r.setProperty("--accent", t[0]); r.setProperty("--accent2", t[1]); r.setProperty("--accent-text", t[2]);
+  } else {
+    ["--accent", "--accent2", "--accent-text"].forEach((k) => r.removeProperty(k));
+  }
+  document.querySelectorAll(".swatch").forEach((s) => s.classList.toggle("on", s.dataset.t === name));
+  try { localStorage.setItem("theme", name); } catch (e) {}
+}
+Object.keys(THEMES).forEach((name) => {
+  const t = THEMES[name], b = document.createElement("button");
+  b.type = "button"; b.className = "swatch"; b.dataset.t = name;
+  b.setAttribute("aria-label", name + " theme");
+  b.style.background = "linear-gradient(135deg, " + (t ? t[0] : "#5b5bf0") + ", " + (t ? t[1] : "#8b5cf6") + ")";
+  b.addEventListener("click", () => applyTheme(name));
+  $("swatches").appendChild(b);
+});
+let savedTheme = "indigo";
+try { savedTheme = localStorage.getItem("theme") || "indigo"; } catch (e) {}
+applyTheme(Object.prototype.hasOwnProperty.call(THEMES, savedTheme) ? savedTheme : "indigo");
+
+function celebrate() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const r = $("dlBtn").getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const colors = ["#ff0033", "#25f4ee", "#fe2c55", "#f09433", "#34d399", "#a78bfa", "#facc15"];
+  for (let i = 0; i < 28; i++) {
+    const c = document.createElement("i");
+    c.className = "confetti";
+    const ang = Math.random() * Math.PI * 2, d = 60 + Math.random() * 120;
+    c.style.cssText = "left:" + cx + "px;top:" + cy + "px;background:" + colors[i % colors.length] +
+      ";--dx:" + Math.cos(ang) * d + "px;--dy:" + (Math.sin(ang) * d - 40) + "px;--rot:" + (Math.random() * 720 - 360) + "deg";
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), 1000);
+  }
+}
+
+renderRecent();
 loadStats();
 </script>
 </body>
 </html>
+
