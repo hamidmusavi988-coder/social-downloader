@@ -6,6 +6,7 @@ import glob
 import os
 import shutil
 import sqlite3
+import subprocess
 import tempfile
 import threading
 from contextlib import closing
@@ -17,6 +18,9 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from werkzeug.middleware.proxy_fix import ProxyFix
 from yt_dlp.utils import DownloadError, match_filter_func
+from yt_dlp.version import __version__ as YTDLP_VERSION
+
+print("yt-dlp version:", YTDLP_VERSION, flush=True)
 
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)  # Render sits behind a proxy
@@ -93,7 +97,7 @@ def read_stats():
 def base_opts():
     opts = {
         "quiet": True,
-        "no_warnings": True,
+        "no_warnings": False,  # show yt-dlp warnings in the Render logs
         "noplaylist": True,
         "socket_timeout": 20,
         "retries": 3,
@@ -112,6 +116,8 @@ def friendly_error(err: Exception) -> str:
     if "sign in to confirm" in msg or "not a bot" in msg:
         return ("YouTube is asking this server to verify it is not a bot. "
                 "The site owner needs to add a cookies.txt file.")
+    if "player response" in msg:
+        return "YouTube is not responding to this server right now. Please try again later."
     if "private" in msg:
         return "That video is private."
     if "login" in msg or "log in" in msg or "rate-limit" in msg:
@@ -147,6 +153,24 @@ def index():
 @limiter.exempt
 def health():
     return "ok"
+
+
+@app.get("/version")
+def version():
+    """Quick diagnostics: open /version in a browser."""
+    deno = shutil.which("deno")
+    deno_ver = None
+    if deno:
+        try:
+            deno_ver = subprocess.run([deno, "--version"], capture_output=True, text=True, timeout=5).stdout.splitlines()[0]
+        except Exception:
+            deno_ver = "error"
+    return jsonify(
+        yt_dlp=YTDLP_VERSION,
+        deno=deno_ver,
+        ffmpeg=bool(shutil.which("ffmpeg")),
+        cookies_file=os.path.isfile(COOKIES_SRC),
+    )
 
 
 @app.get("/api/stats")
@@ -221,7 +245,7 @@ def api_download():
         outtmpl=os.path.join(tmp, "%(title).80s [%(id)s].%(ext)s"),
         windowsfilenames=True,
         max_filesize=MAX_FILESIZE_MB * 1024 * 1024,
-        match_filter=match_filter_func(f"duration <=? {MAX_DURATION}"),
+        match_filter=match_filter_func(f"duration <= {MAX_DURATION}"),
     )
 
     if kind == "audio":
@@ -265,3 +289,4 @@ def api_download():
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", "5000")), debug=True)
+
