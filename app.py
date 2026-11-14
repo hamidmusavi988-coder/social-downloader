@@ -13,7 +13,7 @@ from contextlib import closing
 from urllib.parse import urlparse
 
 import yt_dlp
-from flask import Flask, jsonify, render_template, request, send_file
+from flask import Flask, jsonify, render_template, request, send_file, send_from_directory
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -155,6 +155,20 @@ def health():
     return "ok"
 
 
+@app.get("/manifest.webmanifest")
+@limiter.exempt
+def manifest():
+    return send_from_directory("static", "manifest.webmanifest", mimetype="application/manifest+json")
+
+
+@app.get("/sw.js")
+@limiter.exempt
+def service_worker():
+    resp = send_from_directory("static", "sw.js", mimetype="application/javascript")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 @app.get("/version")
 def version():
     """Quick diagnostics: open /version in a browser."""
@@ -289,4 +303,3 @@ def api_download():
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", "5000")), debug=True)
-

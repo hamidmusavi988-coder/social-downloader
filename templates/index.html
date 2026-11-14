@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Video Downloader</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1016" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="/static/icon-192.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Downloader">
 <style>
   :root {
     --bg: #f6f7fb; --card: #ffffff; --text: #14161f; --muted: #6b7280;
@@ -192,13 +199,15 @@
     animation: pop .9s ease-out forwards;
   }
   @keyframes pop { to { transform: translate(var(--dx), calc(var(--dy) + 140px)) rotate(var(--rot)); opacity: 0; } }
+  .install-btn { padding: 4px 12px; font-size: .78rem; border-radius: 999px; box-shadow: none; }
+  .install-btn[hidden] { display: none; }
 </style>
 </head>
 <body>
 <main>
   <h1><span class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></span><span class="gradient-text">Video Downloader</span></h1>
   <p class="sub">Paste a YouTube, Instagram or TikTok link.</p>
-  <div class="chips"><span class="chip yt">YouTube</span><span class="chip ig">Instagram</span><span class="chip tt">TikTok</span></div>
+  <div class="chips"><span class="chip yt">YouTube</span><span class="chip ig">Instagram</span><span class="chip tt">TikTok</span><button type="button" class="install-btn" id="installBtn" hidden>Install app</button></div>
 
   <form class="card" id="form">
     <div class="row">
@@ -499,9 +508,24 @@ function celebrate() {
   }
 }
 
+// ===== install as an app =====
+let deferredPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault(); deferredPrompt = e; $("installBtn").hidden = false;
+});
+$("installBtn").addEventListener("click", async () => {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  try { await deferredPrompt.userChoice; } catch (e) {}
+  deferredPrompt = null; $("installBtn").hidden = true;
+});
+window.addEventListener("appinstalled", () => { $("installBtn").hidden = true; });
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => {}); });
+}
+
 renderRecent();
 loadStats();
 </script>
 </body>
 </html>
-
