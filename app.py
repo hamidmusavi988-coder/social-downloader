@@ -259,7 +259,7 @@ def api_download():
         outtmpl=os.path.join(tmp, "%(title).80s [%(id)s].%(ext)s"),
         windowsfilenames=True,
         max_filesize=MAX_FILESIZE_MB * 1024 * 1024,
-        match_filter=match_filter_func(f"duration <= {MAX_DURATION}"),
+        match_filter=match_filter_func(f"duration <=? {MAX_DURATION}"),
     )
 
     if kind == "audio":
