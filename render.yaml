@@ -6,6 +6,6 @@ services:
     healthCheckPath: /health
     envVars:
       - key: MAX_DURATION_SECONDS
-        value: "3600"
+        value: "36000"
       - key: MAX_FILESIZE_MB
         value: "500"
