@@ -16,7 +16,7 @@ Render -> your service -> Environment -> Secret Files as `cookies.txt`.
 Use a throwaway Google account, not your main one.
 
 ## Settings (env vars)
-MAX_DURATION_SECONDS (default 3600), MAX_FILESIZE_MB (default 500)
+MAX_DURATION_SECONDS (default 36000 = 10 hours), MAX_FILESIZE_MB (default 500)
 
 ## Notes
 - Stats (visits/lookups/downloads) live in SQLite on the instance disk, so they
