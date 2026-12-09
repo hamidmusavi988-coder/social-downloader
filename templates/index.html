@@ -344,7 +344,7 @@ $("form").addEventListener("submit", async (e) => {
     $("date").textContent = fmtDate(data.upload_date);
     buildQualities();
     $("dlBtn").disabled = data.too_long;
-    if (data.too_long) showError($("dlError"), `Videos longer than ${data.max_minutes} minutes can't be downloaded here.`);
+    if (data.too_long) showError($("dlError"), `Videos longer than ${data.max_hours || (data.max_minutes / 60)} hours can't be downloaded here.`);
     $("result").style.display = "block";
     afterFetch(data);
     loadStats();
