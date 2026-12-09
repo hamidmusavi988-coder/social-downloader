@@ -111,6 +111,45 @@ def base_opts():
     return opts
 
 
+# Fast path for YouTube info: the default "web" client makes yt-dlp fetch the
+# watch page and run Deno to solve YouTube's JS challenges -- on a datacenter
+# IP (Render) that is the slow ~10s path. The "android" player client answers
+# with a single player-API request, no JS solving, usually ~2-3s, like a
+# phone on a residential IP gets. Fall back to the default client if it fails.
+def fast_opts(platform):
+    opts = base_opts()
+    if platform == "youtube":
+        opts.update(
+            retries=1,
+            extractor_retries=1,
+            socket_timeout=10,
+            extractor_args={"youtube": {"player_client": ["android", "tv"]}},
+        )
+    return opts
+
+
+def extract_info_fast(url, platform):
+    """Extract info via the fast client first (YouTube), default as fallback."""
+    if platform != "youtube":
+        with yt_dlp.YoutubeDL(base_opts()) as ydl:
+            return ydl.extract_info(url, download=False)
+    try:
+        with yt_dlp.YoutubeDL(fast_opts(platform)) as ydl:
+            info = ydl.extract_info(url, download=False)
+        if info and (info.get("formats") or info.get("duration")):
+            return info
+    except DownloadError:
+        pass  # fall through to the full default client below
+    with yt_dlp.YoutubeDL(base_opts()) as ydl:
+        return ydl.extract_info(url, download=False)
+
+
+# Repeat pastes of the same link are common -- serve them from memory.
+_info_cache = {}
+_info_cache_lock = threading.Lock()
+INFO_CACHE_TTL = 600  # seconds
+
+
 def friendly_error(err: Exception) -> str:
     msg = str(err).lower()
     if "sign in to confirm" in msg or "not a bot" in msg:
@@ -206,9 +245,15 @@ def api_info():
     if not platform:
         return jsonify(error="Please paste a valid YouTube, Instagram or TikTok link."), 400
 
+    import time as _time
+    with _info_cache_lock:
+        hit = _info_cache.get(url)
+        if hit and _time.time() - hit[0] < INFO_CACHE_TTL:
+            bump("lookups")
+            return jsonify(hit[1])
+
     try:
-        with yt_dlp.YoutubeDL(base_opts()) as ydl:
-            info = ydl.extract_info(url, download=False)
+        info = extract_info_fast(url, platform)
     except DownloadError as e:
         return jsonify(error=friendly_error(e)), 422
     except Exception:
@@ -225,7 +270,7 @@ def api_info():
         reverse=True,
     )
     duration = info.get("duration") or 0
-    return jsonify(
+    payload = dict(
         platform=platform,
         title=info.get("title") or "Untitled",
         uploader=info.get("uploader") or info.get("channel") or "",
@@ -241,6 +286,9 @@ def api_info():
         max_hours=MAX_DURATION // 3600,
         qualities=[{"height": h, "size": estimate_size(formats, h)} for h in heights],
     )
+    with _info_cache_lock:
+        _info_cache[url] = (_time.time(), payload)
+    return jsonify(payload)
 
 
 @app.get("/api/download")
@@ -277,9 +325,20 @@ def api_download():
         opts["format_sort"] = ["res", "ext:mp4:m4a"]  # prefer mp4/m4a for compatibility
         opts["merge_output_format"] = "mp4"
 
+    if platform == "youtube":
+        opts["extractor_args"] = {"youtube": {"player_client": ["android", "tv"]}}
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.download([url])
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.download([url])
+        except DownloadError:
+            if platform != "youtube":
+                raise
+            # Fast client was refused (e.g. PO-token) -- retry the full
+            # default web client (Deno + cookies) once.
+            opts.pop("extractor_args", None)
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.download([url])
     except DownloadError as e:
         shutil.rmtree(tmp, ignore_errors=True)
         return jsonify(error=friendly_error(e)), 422
