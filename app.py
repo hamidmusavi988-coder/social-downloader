@@ -25,7 +25,7 @@ print("yt-dlp version:", YTDLP_VERSION, flush=True)
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)  # Render sits behind a proxy
 
-MAX_DURATION = int(os.getenv("MAX_DURATION_SECONDS", "3600"))
+MAX_DURATION = int(os.getenv("MAX_DURATION_SECONDS", "36000"))  # 10 hours
 MAX_FILESIZE_MB = int(os.getenv("MAX_FILESIZE_MB", "500"))
 STATS_DB = os.getenv("STATS_DB", os.path.join(tempfile.gettempdir(), "stats.db"))
 # Render "Secret Files" are mounted at /etc/secrets/<filename>
@@ -125,7 +125,7 @@ def friendly_error(err: Exception) -> str:
     if "unavailable" in msg or "not available" in msg or "removed" in msg:
         return "That video is unavailable."
     if "does not pass filter" in msg or "duration" in msg:
-        return f"Videos longer than {MAX_DURATION // 60} minutes are not supported."
+        return f"Videos longer than {MAX_DURATION // 3600} hours are not supported."
     if "larger than max-filesize" in msg or "file is larger" in msg:
         return f"That file is larger than the {MAX_FILESIZE_MB} MB limit."
     return "Couldn't fetch that video. It may be private, removed, or restricted."
@@ -238,6 +238,7 @@ def api_info():
         upload_date=info.get("upload_date"),
         too_long=bool(duration and duration > MAX_DURATION),
         max_minutes=MAX_DURATION // 60,
+        max_hours=MAX_DURATION // 3600,
         qualities=[{"height": h, "size": estimate_size(formats, h)} for h in heights],
     )
 
@@ -289,7 +290,7 @@ def api_download():
     files = [f for f in glob.glob(os.path.join(tmp, "*")) if not f.endswith((".part", ".ytdl"))]
     if not files:
         shutil.rmtree(tmp, ignore_errors=True)
-        return jsonify(error=f"Video is longer than {MAX_DURATION // 60} minutes or larger than {MAX_FILESIZE_MB} MB."), 422
+        return jsonify(error=f"Video is longer than {MAX_DURATION // 3600} hours or larger than {MAX_FILESIZE_MB} MB."), 422
 
     path = max(files, key=os.path.getsize)
     bump("downloads")
