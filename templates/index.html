@@ -201,6 +201,52 @@
   @keyframes pop { to { transform: translate(var(--dx), calc(var(--dy) + 140px)) rotate(var(--rot)); opacity: 0; } }
   .install-btn { padding: 4px 12px; font-size: .78rem; border-radius: 999px; box-shadow: none; }
   .install-btn[hidden] { display: none; }
+
+  /* ===== Processing progress card (YTSave-style) ===== */
+  #progressCard {
+    margin-top: 16px; padding: 16px; border-radius: 14px;
+    background: var(--bg); border: 1px solid var(--border);
+  }
+  #progressCard[hidden] { display: none; }
+  .pc-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .pc-label { font-size: 1.35rem; font-weight: 800; line-height: 1.2; }
+  .pc-sub { color: var(--muted); font-size: .9rem; margin-top: 2px; }
+  .pc-pill {
+    display: inline-flex; align-items: center; gap: 8px; flex: none;
+    background: var(--card); border: 1px solid var(--border);
+    padding: 7px 14px; border-radius: 999px; font-weight: 700;
+  }
+  .pc-ring {
+    width: 18px; height: 18px; border-radius: 50%; flex: none;
+    background: conic-gradient(#ec4899 calc(var(--p, 0) * 1%), var(--border) 0);
+    -webkit-mask: radial-gradient(circle, transparent 55%, #000 56%);
+    mask: radial-gradient(circle, transparent 55%, #000 56%);
+  }
+  .pc-mid { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
+  .pc-status { font-weight: 700; }
+  .pc-status span { color: var(--muted); font-weight: 600; margin-left: 6px; }
+  .pc-stop {
+    background: var(--card); color: var(--text); border: 1px solid var(--border);
+    box-shadow: none; padding: 7px 14px; font-size: .9rem; border-radius: 10px;
+    display: inline-flex; align-items: center; gap: 7px;
+  }
+  .pc-stop::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--muted); }
+  .pc-stop:disabled { opacity: .5; }
+  .pc-barwrap { height: 8px; border-radius: 999px; background: var(--border); margin-top: 10px; overflow: hidden; }
+  .pc-bar {
+    height: 100%; width: 0%; border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent), #ec4899);
+    transition: width .5s ease;
+  }
+  .pc-steps { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .pc-steps span { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--muted); margin-right: 14px; }
+  .pc-steps i { width: 10px; height: 10px; border-radius: 50%; background: var(--border); flex: none; }
+  .pc-steps span.done { color: #ec4899; }
+  .pc-steps span.done i { background: #ec4899; }
+  .pc-steps span.active { color: var(--text); }
+  .pc-steps span.active i { background: var(--text); animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .pc-note { color: var(--muted); font-size: .92rem; margin: 14px 0 0; }
 </style>
 </head>
 <body>
@@ -248,6 +294,24 @@
     <select id="quality" aria-label="Quality"></select>
     <button id="dlBtn" type="button">Download</button>
     <p class="error" id="dlError"></p>
+
+    <div id="progressCard" hidden>
+      <div class="pc-top">
+        <div>
+          <div class="pc-label" id="pcLabel">Best</div>
+          <div class="pc-sub" id="pcSub">Needs processing</div>
+        </div>
+        <span class="pc-pill"><span class="pc-ring" id="pcRing"></span><span id="pcPct">0%</span></span>
+      </div>
+      <div class="pc-mid">
+        <div class="pc-status"><span id="pcStatus" style="margin-left:0;color:var(--text)">Processing</span><span id="pcStatusPct">0%</span></div>
+        <button type="button" class="pc-stop" id="pcStop">Stop</button>
+      </div>
+      <div class="pc-barwrap"><div class="pc-bar" id="pcBar"></div></div>
+      <div class="pc-steps" id="pcSteps"></div>
+      <p class="pc-note">This file is prepared before download. Long videos can take a few minutes. Keep this tab open.</p>
+      <p class="pc-note">Other downloads unlock when this one is done.</p>
+    </div>
   </section>
 
   <section class="card howto">
@@ -320,6 +384,10 @@ function buildQualities() {
 
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (activeJob) {  // a new fetch cancels any download still being prepared
+    try { fetch("/api/download/cancel/" + activeJob, { method: "POST" }); } catch (err) {}
+    endJob("");
+  }
   showError($("error"), ""); showError($("dlError"), "");
   $("result").style.display = "none";
   $("fetchBtn").disabled = true; $("fetchBtn").textContent = "Loading..."; $("fetchBtn").classList.add("loading");
@@ -357,40 +425,119 @@ $("form").addEventListener("submit", async (e) => {
 
 document.querySelectorAll("input[name=type]").forEach((r) => r.addEventListener("change", buildQualities));
 
+// ===== download jobs with live progress (YTSave-style card) =====
+let activeJob = null;   // job_id while a download is being prepared
+let pollTimer = null;
+
+function setControlsLocked(locked) {
+  $("dlBtn").disabled = locked || (current && current.too_long);
+  document.querySelectorAll("input[name=type]").forEach((r) => { r.disabled = locked; });
+  if (locked) { $("quality").disabled = true; }
+  else { $("dlBtn").textContent = "Download"; buildQualities(); }
+}
+
+function buildSteps(kind) {
+  const steps = kind === "audio"
+    ? [["audio", "Audio"], ["merge", "Convert"], ["done", "Done"]]
+    : [["video", "Video"], ["audio", "Audio"], ["merge", "Merge"], ["done", "Done"]];
+  $("pcSteps").innerHTML = steps.map(([k, t]) => `<span data-step="${k}"><i></i>${t}</span>`).join("");
+}
+
+function paintProgress(d, kind) {
+  const pct = Math.max(0, Math.min(100, d.percent || 0));
+  $("pcPct").textContent = pct + "%";
+  $("pcStatusPct").textContent = pct + "%";
+  $("pcBar").style.width = pct + "%";
+  $("pcRing").style.setProperty("--p", pct);
+  const order = kind === "audio" ? ["audio", "merge", "done"] : ["video", "audio", "merge", "done"];
+  let cur = order.indexOf(d.stage);
+  if (cur < 0) cur = 0;
+  document.querySelectorAll("#pcSteps span").forEach((s) => {
+    const i = order.indexOf(s.dataset.step);
+    s.className = i < cur || d.stage === "done" ? "done" : i === cur ? "active" : "";
+  });
+  const names = { video: "Video", audio: "Audio", merge: kind === "audio" ? "Converting" : "Merging", done: "Done" };
+  $("pcStatus").textContent = d.status === "done" ? "Done" : "Processing " + ($("pcLabel").textContent) + " · " + (names[d.stage] || "");
+  $("pcSub").textContent = d.status === "done" ? "Ready — your download has started" : "Needs processing";
+}
+
+function stopPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
+
+function endJob(message) {
+  stopPolling();
+  activeJob = null;
+  $("progressCard").hidden = true;
+  setControlsLocked(false);
+  if (message) showError($("dlError"), message);
+}
+
+$("pcStop").addEventListener("click", async () => {
+  if (!activeJob) return;
+  $("pcStop").disabled = true;
+  $("pcStatus").textContent = "Stopping...";
+  try { await fetch("/api/download/cancel/" + activeJob, { method: "POST" }); } catch (e) {}
+  // the next poll sees status "cancelled" and closes the card
+});
+
 $("dlBtn").addEventListener("click", async () => {
-  if (!current) return;
+  if (!current || activeJob) return;
   showError($("dlError"), "");
-  const btn = $("dlBtn");
-  btn.disabled = true; btn.textContent = "Preparing download... (can take a minute)"; btn.classList.add("loading");
+  const kind = document.querySelector("input[name=type]:checked").value;
+  const quality = $("quality").value;
+  const label = kind === "audio" ? "MP3" : quality === "best" ? "Best available" : quality + "p";
+  let jobId;
   try {
-    const params = new URLSearchParams({
-      url: $("url").value.trim(),
-      type: document.querySelector("input[name=type]:checked").value,
-      quality: $("quality").value,
+    const res = await fetch("/api/download/start", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: $("url").value.trim(), type: kind, quality }),
     });
-    const res = await fetch("/api/download?" + params);
-    if (!res.ok) {
-      let msg = "Download failed.";
-      try { msg = (await res.json()).error || msg; } catch (e) {}
-      throw new Error(msg);
-    }
-    const cd = res.headers.get("Content-Disposition") || "";
-    const star = cd.match(/filename\*=UTF-8''([^;]+)/i);
-    const plain = cd.match(/filename="?([^";]+)"?/i);
-    const name = star ? decodeURIComponent(star[1]) : plain ? plain[1] : "video.mp4";
-    const blob = await res.blob();
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    celebrate();
-    loadStats();
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Download failed.");
+    jobId = data.job_id;
   } catch (err) {
-    showError($("dlError"), err.message);
-  } finally {
-    btn.disabled = false; btn.textContent = "Download"; btn.classList.remove("loading");
+    showError($("dlError"), err.message === "Failed to fetch"
+      ? "Couldn't reach the server. Check the connection and try again." : err.message);
+    return;
   }
+
+  activeJob = jobId;
+  setControlsLocked(true);
+  $("dlBtn").textContent = "Preparing download...";
+  buildSteps(kind);
+  $("pcLabel").textContent = label;
+  $("pcStop").disabled = false;
+  $("progressCard").hidden = false;
+  paintProgress({ status: "working", stage: kind === "audio" ? "audio" : "video", percent: 0 }, kind);
+  $("progressCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+  let misses = 0;
+  pollTimer = setInterval(async () => {
+    let d;
+    try {
+      const res = await fetch("/api/download/status/" + jobId);
+      d = await res.json();
+      if (!res.ok) throw new Error(d.error || "Lost the download. Please start again.");
+      misses = 0;
+    } catch (err) {
+      if (++misses >= 3) endJob(err.message === "Failed to fetch"
+        ? "Connection lost while preparing. Please try again." : err.message);
+      return;
+    }
+    paintProgress(d, kind);
+    if (d.status === "done") {
+      stopPolling();
+      const a = document.createElement("a");
+      a.href = "/api/download/file/" + jobId;
+      document.body.appendChild(a); a.click(); a.remove();
+      celebrate();
+      loadStats();
+      setTimeout(() => endJob(""), 2500);
+    } else if (d.status === "error") {
+      endJob(d.error || "Download failed. Please try again.");
+    } else if (d.status === "cancelled") {
+      endJob("Download stopped.");
+    }
+  }, 1000);
 });
 
 // ===== extras: platform detect, paste, recent, theme, confetti =====
