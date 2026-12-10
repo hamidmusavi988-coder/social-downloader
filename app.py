@@ -9,6 +9,8 @@ import sqlite3
 import subprocess
 import tempfile
 import threading
+import time
+import uuid
 from contextlib import closing
 from urllib.parse import urlparse
 
@@ -181,6 +183,160 @@ def estimate_size(formats, height):
     return video + audio if video else None
 
 
+def download_opts(tmp, kind, quality):
+    """yt-dlp options for one download into tmp (shared by both routes)."""
+    opts = base_opts()
+    opts.update(
+        outtmpl=os.path.join(tmp, "%(title).80s [%(id)s].%(ext)s"),
+        windowsfilenames=True,
+        max_filesize=MAX_FILESIZE_MB * 1024 * 1024,
+        match_filter=match_filter_func(f"duration <=? {MAX_DURATION}"),
+    )
+    if kind == "audio":
+        opts["format"] = "bestaudio/best"
+        opts["postprocessors"] = [
+            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}
+        ]
+    else:
+        if quality.isdigit():
+            h = max(144, min(int(quality), 4320))
+            opts["format"] = f"bv*[height<={h}]+ba/b[height<={h}]/b"
+        else:
+            opts["format"] = "bv*+ba/b"
+        opts["format_sort"] = ["res", "ext:mp4:m4a"]  # prefer mp4/m4a for compatibility
+        opts["merge_output_format"] = "mp4"
+    return opts
+
+
+# ---------- download jobs with live progress ----------
+# The old /api/download blocks until the file is ready, so the page can only
+# show a spinner. Jobs run the same download in a background thread instead:
+# the page starts a job, polls its status (yt-dlp progress hooks fill in the
+# percent and the Video/Audio/Merge stage), then fetches the finished file.
+# In-memory state is safe here: both local Termux and Render's gunicorn run
+# a single worker process (--workers 1).
+_jobs = {}
+_jobs_lock = threading.Lock()
+JOB_TTL = 1800        # keep a finished job (and its file) for 30 minutes
+MAX_ACTIVE_JOBS = 3   # protect a small host (e.g. a phone) from overload
+
+
+class _JobCancelled(Exception):
+    pass
+
+
+def _cleanup_jobs():
+    now = time.time()
+    with _jobs_lock:
+        stale = [jid for jid, j in _jobs.items()
+                 if now - j["created"] > JOB_TTL and j["status"] != "working"]
+        for jid in stale:
+            shutil.rmtree(_jobs.pop(jid)["tmp"], ignore_errors=True)
+
+
+def _make_progress_hook(job):
+    streams = []  # filenames in download order: video first, then audio
+
+    def hook(d):
+        if job["cancel"].is_set():
+            raise _JobCancelled()
+        status = d.get("status")
+        if status == "downloading":
+            name = d.get("filename") or "stream"
+            if name not in streams:
+                streams.append(name)
+            idx = streams.index(name)
+            expected = 2 if (job["platform"] == "youtube" and job["kind"] == "video") else 1
+            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            frac = ((d.get("downloaded_bytes") or 0) / total) if total else 0.0
+            job["stage"] = "audio" if (job["kind"] == "audio" or idx > 0) else "video"
+            overall = (idx + frac) / expected
+            job["percent"] = max(job["percent"], min(overall * 90, 90.0))
+        elif status == "finished":
+            name = d.get("filename") or "stream"
+            if name in streams:
+                expected = 2 if (job["platform"] == "youtube" and job["kind"] == "video") else 1
+                done_frac = (streams.index(name) + 1) / expected
+                job["percent"] = max(job["percent"], done_frac * 90)
+
+    return hook
+
+
+def _make_pp_hook(job):
+    def hook(d):
+        if job["cancel"].is_set():
+            raise _JobCancelled()
+        if d.get("status") in ("started", "processing"):
+            job["stage"] = "merge"
+            job["percent"] = max(job["percent"], 92.0)
+        elif d.get("status") == "finished":
+            job["percent"] = max(job["percent"], 97.0)
+
+    return hook
+
+
+def _run_job(job_id, url, platform, kind, quality):
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+    if job is None:
+        return
+    tmp = job["tmp"]
+
+    def attempt(use_fast_client):
+        opts = download_opts(tmp, kind, quality)
+        opts["progress_hooks"] = [_make_progress_hook(job)]
+        opts["postprocessor_hooks"] = [_make_pp_hook(job)]
+        if use_fast_client:
+            opts["extractor_args"] = {"youtube": {"player_client": ["android", "tv"]}}
+        job["percent"] = 0.0
+        job["stage"] = "audio" if kind == "audio" else "video"
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.download([url])
+
+    try:
+        try:
+            attempt(platform == "youtube")
+        except DownloadError:
+            if platform != "youtube":
+                raise
+            # Fast client was refused (e.g. PO-token) -- retry the full
+            # default web client (Deno + cookies) once, progress reset.
+            attempt(False)
+        if job["cancel"].is_set():
+            raise _JobCancelled()
+    except _JobCancelled:
+        job["status"] = "cancelled"
+        shutil.rmtree(tmp, ignore_errors=True)
+        return
+    except DownloadError as e:
+        job["status"] = "error"
+        job["error"] = friendly_error(e)
+        shutil.rmtree(tmp, ignore_errors=True)
+        return
+    except Exception:
+        job["status"] = "error"
+        job["error"] = "Download failed. Please try again."
+        shutil.rmtree(tmp, ignore_errors=True)
+        return
+
+    files = [f for f in glob.glob(os.path.join(tmp, "*")) if not f.endswith((".part", ".ytdl"))]
+    if not files:
+        job["status"] = "error"
+        job["error"] = (f"Video is longer than {MAX_DURATION // 3600} hours or "
+                        f"larger than {MAX_FILESIZE_MB} MB.")
+        shutil.rmtree(tmp, ignore_errors=True)
+        return
+
+    path = max(files, key=os.path.getsize)
+    job["path"] = path
+    job["filename"] = os.path.basename(path)
+    job["stage"] = "done"
+    job["percent"] = 100.0
+    job["status"] = "done"
+    bump("downloads")
+    bump(f"dl_{platform}")
+
+
 # ---------- routes ----------
 @app.get("/")
 def index():
@@ -303,27 +459,7 @@ def api_download():
         return jsonify(error="Invalid link."), 400
 
     tmp = tempfile.mkdtemp(prefix="dl_")
-    opts = base_opts()
-    opts.update(
-        outtmpl=os.path.join(tmp, "%(title).80s [%(id)s].%(ext)s"),
-        windowsfilenames=True,
-        max_filesize=MAX_FILESIZE_MB * 1024 * 1024,
-        match_filter=match_filter_func(f"duration <=? {MAX_DURATION}"),
-    )
-
-    if kind == "audio":
-        opts["format"] = "bestaudio/best"
-        opts["postprocessors"] = [
-            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}
-        ]
-    else:
-        if quality.isdigit():
-            h = max(144, min(int(quality), 4320))
-            opts["format"] = f"bv*[height<={h}]+ba/b[height<={h}]/b"
-        else:
-            opts["format"] = "bv*+ba/b"
-        opts["format_sort"] = ["res", "ext:mp4:m4a"]  # prefer mp4/m4a for compatibility
-        opts["merge_output_format"] = "mp4"
+    opts = download_opts(tmp, kind, quality)
 
     if platform == "youtube":
         opts["extractor_args"] = {"youtube": {"player_client": ["android", "tv"]}}
@@ -358,6 +494,97 @@ def api_download():
     response = send_file(path, as_attachment=True, download_name=os.path.basename(path))
     response.headers["Cache-Control"] = "no-store"
     response.call_on_close(lambda: shutil.rmtree(tmp, ignore_errors=True))  # delete after sending
+    return response
+
+
+@app.post("/api/download/start")
+@limiter.limit("5 per minute")
+def api_download_start():
+    data = request.get_json(silent=True) or {}
+    url = (data.get("url") or "").strip()
+    kind = data.get("type", "video")
+    quality = str(data.get("quality", "best"))
+
+    platform = detect_platform(url)
+    if not platform:
+        return jsonify(error="Please paste a valid YouTube, Instagram or TikTok link."), 400
+    if kind not in ("video", "audio"):
+        kind = "video"
+
+    _cleanup_jobs()
+    with _jobs_lock:
+        active = sum(1 for j in _jobs.values() if j["status"] == "working")
+        if active >= MAX_ACTIVE_JOBS:
+            return jsonify(error="The server is busy preparing other downloads. "
+                                 "Please try again in a minute."), 429
+        job_id = uuid.uuid4().hex
+        label = "MP3" if kind == "audio" else (f"{quality}p" if quality.isdigit() else "Best")
+        _jobs[job_id] = {
+            "status": "working",
+            "stage": "audio" if kind == "audio" else "video",
+            "percent": 0.0,
+            "label": label,
+            "kind": kind,
+            "platform": platform,
+            "error": None,
+            "filename": None,
+            "path": None,
+            "tmp": tempfile.mkdtemp(prefix="dl_"),
+            "cancel": threading.Event(),
+            "created": time.time(),
+        }
+
+    threading.Thread(
+        target=_run_job, args=(job_id, url, platform, kind, quality), daemon=True
+    ).start()
+    return jsonify(job_id=job_id, label=label)
+
+
+@app.get("/api/download/status/<job_id>")
+@limiter.exempt
+def api_download_status(job_id):
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            return jsonify(error="That download has expired. Please start again."), 404
+        return jsonify(
+            status=job["status"],
+            stage=job["stage"],
+            percent=int(round(job["percent"])),
+            label=job["label"],
+            error=job["error"],
+            filename=job["filename"],
+        )
+
+
+@app.post("/api/download/cancel/<job_id>")
+@limiter.exempt
+def api_download_cancel(job_id):
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            return jsonify(error="That download has expired."), 404
+        job["cancel"].set()
+    return jsonify(ok=True)
+
+
+@app.get("/api/download/file/<job_id>")
+@limiter.exempt
+def api_download_file(job_id):
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+    if job is None or job["status"] != "done" or not job.get("path"):
+        return jsonify(error="That file is not ready yet."), 409
+    tmp, path = job["tmp"], job["path"]
+    response = send_file(path, as_attachment=True, download_name=job["filename"])
+    response.headers["Cache-Control"] = "no-store"
+
+    def _cleanup():
+        shutil.rmtree(tmp, ignore_errors=True)
+        with _jobs_lock:
+            _jobs.pop(job_id, None)
+
+    response.call_on_close(_cleanup)  # delete after sending
     return response
 
 
