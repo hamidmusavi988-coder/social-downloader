@@ -43,33 +43,63 @@ Then open http://127.0.0.1:5000 in your phone browser. Stop the server with `Ctr
 To update later: `cd social-downloader && git pull && pip install -r requirements.txt`, then `python app.py` again.
 Keep yt-dlp current when downloads break: `pip install -U yt-dlp`.
 
-### Terminal (PC / Linux / macOS / Windows)
+### Terminal (PC)
 
-Install [Git](https://git-scm.com/), [Python 3](https://www.python.org/) and ffmpeg first, then:
+#### Windows (PowerShell) — follow in this order
 
-Linux / macOS:
+**Step 1 — install everything first.** A fresh Windows laptop does not have Git, Python or ffmpeg, and the clone/run commands below will fail with “not recognized” until these are installed. Open PowerShell and run each line (type `y` and press Enter if winget asks you to agree to its terms):
 
-```bash
-git clone https://github.com/hamidmusavi988-coder/social-downloader.git
-cd social-downloader
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python app.py
+```powershell
+winget install --id Git.Git
+winget install --id Python.Python.3.12
+winget install --id Gyan.FFmpeg
 ```
 
-Windows (PowerShell) — if `git` or `python` says “not recognized”, install them first with `winget install --id Git.Git -e`, `winget install --id Python.Python.3.12 -e` and `winget install --id Gyan.FFmpeg -e`, then **close PowerShell and open a new one** before continuing:
+Copy the spelling exactly, including capital letters. Do not add `-e` at the end.
+
+**Step 2 — close PowerShell completely and open a new one.** This is required: a window that was already open does not know about newly installed programs, so `git` / `python` will still say “not recognized” in the old window.
+
+**Step 3 — check the installs worked:**
+
+```powershell
+git --version
+python --version
+ffmpeg -version
+```
+
+Each one should print a version number. If `python` says “Python was not found”, Python is not installed yet — go back to Step 1.
+
+**Step 4 — clone and run** (skip the clone line if you already cloned it; just `cd social-downloader`):
 
 ```powershell
 git clone https://github.com/hamidmusavi988-coder/social-downloader.git
 cd social-downloader
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 python app.py
 ```
 
-If PowerShell blocks `Activate.ps1` with an execution-policy error, run `Set-ExecutionPolicy -Scope Process Bypass` once in that window, then run the activate command again.
+Leave that window running and open http://127.0.0.1:5000 in your browser. Stop the server with `Ctrl+C`. Next time, you only need `cd social-downloader`, `.venv\Scripts\Activate.ps1`, then `python app.py`.
+
+Common Windows errors:
+- `git` / `python` / `pip` / `cloudflared` “is not recognized” → that program is not installed, or you are still in the old PowerShell window. Install it (Step 1), then close and reopen PowerShell.
+- `source : The term 'source' is not recognized` → `source .venv/bin/activate` is a Linux/macOS command. On Windows use `.venv\Scripts\Activate.ps1` instead.
+- PowerShell blocks `Activate.ps1` with an execution-policy error → run `Set-ExecutionPolicy -Scope Process Bypass` once in that window, then run the activate command again.
+- `No package found matching input criteria` from winget → the package name was spelled differently (for example lowercase `cloudflare.cloudflared`). Copy the exact spelling, including capital letters.
+
+#### Linux / macOS
+
+Install [Git](https://git-scm.com/), Python 3 and ffmpeg with your package manager first, then:
+
+```bash
+git clone https://github.com/hamidmusavi988-coder/social-downloader.git
+cd social-downloader
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python app.py
+```
 
 Then open http://127.0.0.1:5000 in your browser. Stop the server with `Ctrl+C`.
 
@@ -110,17 +140,39 @@ https://random-words-here.trycloudflare.com
 
 That is your public link — open it or share it. Keep both Termux sessions running and the phone charging; if the phone sleeps, loses internet, or either session stops, the link stops working. Stop the tunnel with `Ctrl+C` in its session, and release the wake lock with `termux-wake-unlock` when you are done.
 
-### Terminal (PC / Linux / macOS / Windows)
+### Terminal (PC)
 
-1. Install cloudflared. On Windows (PowerShell): `winget install --id Cloudflare.cloudflared` (note the capital C), then **close PowerShell and open a new one** so the `cloudflared` command is found. Other systems: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
-2. Start the downloader in one terminal: `cd social-downloader` then `python app.py` and check http://127.0.0.1:5000 works.
-3. In a second terminal, start the tunnel:
+Do these in order. The tunnel only works while the downloader itself is running, so start the downloader first and check it locally before starting the tunnel.
 
-```bash
+**Step 1 — install cloudflared (once).** On Windows (PowerShell), copy the spelling exactly, including the capital C, and do not add `-e`:
+
+```powershell
+winget install --id Cloudflare.cloudflared
+```
+
+Then **close PowerShell completely and open a new one** — an already-open window will still say `cloudflared` “is not recognized”. Check it worked with `cloudflared --version`. On Linux/macOS, install it from https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
+
+**Step 2 — start the downloader** in one terminal window and leave it running:
+
+```powershell
+cd social-downloader
+python app.py
+```
+
+Check http://127.0.0.1:5000 opens in your browser. If it does not, fix that first — the tunnel cannot share a server that is not running.
+
+**Step 3 — start the tunnel** in a second terminal window:
+
+```powershell
 cloudflared tunnel --protocol http2 --url http://127.0.0.1:5000
 ```
 
-Open or share the `https://….trycloudflare.com` link it prints. Stop it with `Ctrl+C`.
+Open or share the `https://….trycloudflare.com` link it prints. Keep both windows running; stop the tunnel with `Ctrl+C` in its window.
+
+Common errors:
+- `cloudflared` “is not recognized” → cloudflared is not installed, or you are still in the old terminal window. Do Step 1, then close and reopen the terminal.
+- `No package found matching input criteria` from winget → you typed lowercase `cloudflare.cloudflared`. It is `Cloudflare.cloudflared` with a capital C.
+- `quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed` → Cloudflare is rate-limiting new quick tunnels from your internet connection. Nothing is wrong with your commands and no tunnel is running. Do not keep retrying — wait 15–30 minutes, then run the Step 3 command **once**. The downloader still works locally at http://127.0.0.1:5000 meanwhile.
 
 ### Good to know
 
