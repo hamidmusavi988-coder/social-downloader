@@ -47,14 +47,29 @@ Keep yt-dlp current when downloads break: `pip install -U yt-dlp`.
 
 Install [Git](https://git-scm.com/), [Python 3](https://www.python.org/) and ffmpeg first, then:
 
+Linux / macOS:
+
 ```bash
 git clone https://github.com/hamidmusavi988-coder/social-downloader.git
 cd social-downloader
-python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 python app.py
 ```
+
+Windows (PowerShell) — if `git` or `python` says “not recognized”, install them first with `winget install --id Git.Git -e`, `winget install --id Python.Python.3.12 -e` and `winget install --id Gyan.FFmpeg -e`, then **close PowerShell and open a new one** before continuing:
+
+```powershell
+git clone https://github.com/hamidmusavi988-coder/social-downloader.git
+cd social-downloader
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python app.py
+```
+
+If PowerShell blocks `Activate.ps1` with an execution-policy error, run `Set-ExecutionPolicy -Scope Process Bypass` once in that window, then run the activate command again.
 
 Then open http://127.0.0.1:5000 in your browser. Stop the server with `Ctrl+C`.
 
