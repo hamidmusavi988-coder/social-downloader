@@ -112,7 +112,7 @@ That is your public link — open it or share it. Keep both Termux sessions runn
 
 ### Terminal (PC / Linux / macOS / Windows)
 
-1. Install cloudflared: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
+1. Install cloudflared. On Windows (PowerShell): `winget install --id Cloudflare.cloudflared -e`, then **close PowerShell and open a new one** so the `cloudflared` command is found. Other systems: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
 2. Start the downloader in one terminal: `cd social-downloader` then `python app.py` and check http://127.0.0.1:5000 works.
 3. In a second terminal, start the tunnel:
 
