@@ -247,6 +247,18 @@
   .pc-steps span.active i { background: var(--text); animation: pulse 1s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .35; } }
   .pc-note { color: var(--muted); font-size: .92rem; margin: 14px 0 0; }
+
+  /* ===== Photo post (Instagram images / carousel) ===== */
+  .media-note {
+    display: none; padding: 10px 12px; border-radius: 10px; font-weight: 600;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  }
+  .strip { display: none; gap: 8px; margin-top: 10px; overflow-x: auto; padding-bottom: 4px; }
+  .strip img {
+    width: 76px; height: 76px; object-fit: cover; border-radius: 10px;
+    border: 1px solid var(--border); flex: none; background: var(--border);
+  }
 </style>
 </head>
 <body>
@@ -287,11 +299,13 @@
       <div><b id="date">-</b><span>Uploaded</span></div>
     </div>
 
-    <div class="toggle">
+    <div class="toggle" id="typeToggle">
       <label><input type="radio" name="type" value="video" checked><span>Video (MP4)</span></label>
       <label><input type="radio" name="type" value="audio"><span>Audio (MP3)</span></label>
     </div>
     <select id="quality" aria-label="Quality"></select>
+    <div class="media-note" id="mediaNote"></div>
+    <div class="strip" id="carouselStrip"></div>
     <button id="dlBtn" type="button">Download</button>
     <p class="error" id="dlError"></p>
 
@@ -319,13 +333,14 @@
     <ol class="steps">
       <li><span class="num n1">1</span><div><b>Copy the link</b><p>Open YouTube, Instagram or TikTok, tap <i>Share</i>, then <i>Copy link</i>.</p></div></li>
       <li><span class="num n2">2</span><div><b>Paste and fetch</b><p>Paste it above (or tap <i>Paste from clipboard</i>) and press Fetch.</p></div></li>
-      <li><span class="num n3">3</span><div><b>Pick and download</b><p>Choose Video (MP4) or Audio (MP3), select a quality, then tap Download.</p></div></li>
+      <li><span class="num n3">3</span><div><b>Pick and download</b><p>Choose Video (MP4) or Audio (MP3), select a quality, then tap Download. Photo posts download as images — carousels come as one ZIP.</p></div></li>
     </ol>
   </section>
 
   <section class="card faq">
     <h2>Questions</h2>
-    <details><summary>Which links work?</summary><p>Links to a single video: YouTube videos and Shorts, Instagram Reels and posts, and TikToks. Playlists, profiles and private videos can't be downloaded.</p></details>
+    <details><summary>Which links work?</summary><p>Links to a single post: YouTube videos and Shorts, Instagram Reels, photo posts and carousels, and TikToks. Playlists, profiles and private posts can't be downloaded.</p></details>
+    <details><summary>Can I download Instagram photos?</summary><p>Yes. Paste a photo post link and tap Fetch — the button becomes "Download image" and you get the full-size photo. Carousel posts download all their photos together as one ZIP file.</p></details>
     <details><summary>How do I get just the audio?</summary><p>Switch to Audio (MP3) before tapping Download. You get the sound as an MP3 file.</p></details>
     <details><summary>Why is my download taking a while?</summary><p>The server fetches and converts the video first. Long or HD videos can take a minute or more.</p></details>
     <details><summary>Why are some numbers shown as a dash?</summary><p>Some platforms hide views, likes or duration. A dash means that info wasn't available.</p></details>
@@ -360,6 +375,34 @@ const fmtDuration = (s) => {
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(sec).padStart(2, "0");
 };
 function showError(el, msg) { el.textContent = msg || ""; el.style.display = msg ? "block" : "none"; }
+
+// Photo posts (Instagram images / carousels) swap the video controls for
+// a simple "Download image" flow.
+const isPhotoPost = () => current && (current.media_type === "image" || current.media_type === "carousel");
+function dlButtonText() {
+  if (current && current.media_type === "image") return "Download image";
+  if (current && current.media_type === "carousel") return `Download all ${current.image_count} photos (ZIP)`;
+  return "Download";
+}
+function applyMediaType(data) {
+  const photo = data.media_type === "image" || data.media_type === "carousel";
+  $("typeToggle").style.display = photo ? "none" : "flex";
+  $("quality").style.display = photo ? "none" : "";
+  const note = $("mediaNote");
+  note.style.display = photo ? "block" : "none";
+  if (data.media_type === "image") note.textContent = "📷 Photo post — you get the full-size image.";
+  if (data.media_type === "carousel") note.textContent = `📷 Carousel post — ${data.image_count} items, downloaded together as one ZIP file.`;
+  const strip = $("carouselStrip");
+  strip.innerHTML = "";
+  const items = (data.items || []).filter((i) => i.thumbnail);
+  strip.style.display = data.media_type === "carousel" && items.length ? "flex" : "none";
+  items.forEach((i) => {
+    const img = document.createElement("img");
+    img.src = i.thumbnail; img.alt = ""; img.referrerPolicy = "no-referrer";
+    strip.appendChild(img);
+  });
+  $("dlBtn").textContent = dlButtonText();
+}
 
 async function loadStats() {
   try {
@@ -411,6 +454,7 @@ $("form").addEventListener("submit", async (e) => {
     $("duration").textContent = data.duration_string || fmtDuration(data.duration);
     $("date").textContent = fmtDate(data.upload_date);
     buildQualities();
+    applyMediaType(data);
     $("dlBtn").disabled = data.too_long;
     if (data.too_long) showError($("dlError"), `Videos longer than ${data.max_hours || (data.max_minutes / 60)} hours can't be downloaded here.`);
     $("result").style.display = "block";
@@ -433,13 +477,16 @@ function setControlsLocked(locked) {
   $("dlBtn").disabled = locked || (current && current.too_long);
   document.querySelectorAll("input[name=type]").forEach((r) => { r.disabled = locked; });
   if (locked) { $("quality").disabled = true; }
-  else { $("dlBtn").textContent = "Download"; buildQualities(); }
+  else { $("dlBtn").textContent = dlButtonText(); buildQualities(); }
 }
 
-function buildSteps(kind) {
+function buildSteps(kind, count) {
   const steps = kind === "audio"
     ? [["audio", "Audio"], ["merge", "Convert"], ["done", "Done"]]
-    : [["video", "Video"], ["audio", "Audio"], ["merge", "Merge"], ["done", "Done"]];
+    : kind === "image"
+      ? (count > 1 ? [["image", "Images"], ["merge", "Packing"], ["done", "Done"]]
+                   : [["image", "Image"], ["done", "Done"]])
+      : [["video", "Video"], ["audio", "Audio"], ["merge", "Merge"], ["done", "Done"]];
   $("pcSteps").innerHTML = steps.map(([k, t]) => `<span data-step="${k}"><i></i>${t}</span>`).join("");
 }
 
@@ -449,14 +496,16 @@ function paintProgress(d, kind) {
   $("pcStatusPct").textContent = pct + "%";
   $("pcBar").style.width = pct + "%";
   $("pcRing").style.setProperty("--p", pct);
-  const order = kind === "audio" ? ["audio", "merge", "done"] : ["video", "audio", "merge", "done"];
+  const order = kind === "audio" ? ["audio", "merge", "done"]
+    : kind === "image" ? ["image", "merge", "done"]
+    : ["video", "audio", "merge", "done"];
   let cur = order.indexOf(d.stage);
   if (cur < 0) cur = 0;
   document.querySelectorAll("#pcSteps span").forEach((s) => {
     const i = order.indexOf(s.dataset.step);
     s.className = i < cur || d.stage === "done" ? "done" : i === cur ? "active" : "";
   });
-  const names = { video: "Video", audio: "Audio", merge: kind === "audio" ? "Converting" : "Merging", done: "Done" };
+  const names = { video: "Video", audio: "Audio", image: "Image", merge: kind === "audio" ? "Converting" : kind === "image" ? "Packing ZIP" : "Merging", done: "Done" };
   $("pcStatus").textContent = d.status === "done" ? "Done" : "Processing " + ($("pcLabel").textContent) + " · " + (names[d.stage] || "");
   $("pcSub").textContent = d.status === "done" ? "Ready — your download has started" : "Needs processing";
 }
@@ -482,14 +531,16 @@ $("pcStop").addEventListener("click", async () => {
 $("dlBtn").addEventListener("click", async () => {
   if (!current || activeJob) return;
   showError($("dlError"), "");
-  const kind = document.querySelector("input[name=type]:checked").value;
+  const kind = isPhotoPost() ? "image" : document.querySelector("input[name=type]:checked").value;
   const quality = $("quality").value;
-  const label = kind === "audio" ? "MP3" : quality === "best" ? "Best available" : quality + "p";
+  const count = kind === "image" ? (current.image_count || 1) : 1;
+  const label = kind === "image" ? (count === 1 ? "Photo" : count + " photos")
+    : kind === "audio" ? "MP3" : quality === "best" ? "Best available" : quality + "p";
   let jobId;
   try {
     const res = await fetch("/api/download/start", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: $("url").value.trim(), type: kind, quality }),
+      body: JSON.stringify({ url: $("url").value.trim(), type: kind, quality, count }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Download failed.");
@@ -503,11 +554,11 @@ $("dlBtn").addEventListener("click", async () => {
   activeJob = jobId;
   setControlsLocked(true);
   $("dlBtn").textContent = "Preparing download...";
-  buildSteps(kind);
+  buildSteps(kind, count);
   $("pcLabel").textContent = label;
   $("pcStop").disabled = false;
   $("progressCard").hidden = false;
-  paintProgress({ status: "working", stage: kind === "audio" ? "audio" : "video", percent: 0 }, kind);
+  paintProgress({ status: "working", stage: kind, percent: 0 }, kind);
   $("progressCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
 
   let misses = 0;
