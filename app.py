@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import uuid
+import zipfile
 from contextlib import closing
 from urllib.parse import urlparse
 
@@ -183,6 +184,26 @@ def estimate_size(formats, height):
     return video + audio if video else None
 
 
+IMAGE_EXTS = {"jpg", "jpeg", "png", "webp"}
+
+
+def classify_media(info):
+    """'video' if the post has a real video stream, else 'image' for photos.
+
+    Instagram photo posts come back with only image formats (jpg, no video
+    or audio codec). YouTube storyboards are mhtml, so they never match.
+    """
+    formats = info.get("formats") or []
+    if any(f.get("vcodec") not in (None, "none") for f in formats):
+        return "video"
+    if any((f.get("ext") or "").lower() in IMAGE_EXTS
+           and f.get("vcodec") in (None, "none") for f in formats):
+        return "image"
+    if not info.get("duration") and (info.get("thumbnail") or info.get("thumbnails")):
+        return "image"
+    return "video"
+
+
 def download_opts(tmp, kind, quality):
     """yt-dlp options for one download into tmp (shared by both routes)."""
     opts = base_opts()
@@ -197,6 +218,10 @@ def download_opts(tmp, kind, quality):
         opts["postprocessors"] = [
             {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}
         ]
+    elif kind == "image":
+        # Photo post (or carousel): every format is an image, so "best" is
+        # the largest one. No merging or ffmpeg needed.
+        opts["format"] = "best"
     else:
         if quality.isdigit():
             h = max(144, min(int(quality), 4320))
@@ -237,6 +262,11 @@ def _cleanup_jobs():
 def _make_progress_hook(job):
     streams = []  # filenames in download order: video first, then audio
 
+    def expected_streams():
+        if job["platform"] == "youtube" and job["kind"] == "video":
+            return 2
+        return max(1, job.get("expected_files") or 1)
+
     def hook(d):
         if job["cancel"].is_set():
             raise _JobCancelled()
@@ -246,17 +276,18 @@ def _make_progress_hook(job):
             if name not in streams:
                 streams.append(name)
             idx = streams.index(name)
-            expected = 2 if (job["platform"] == "youtube" and job["kind"] == "video") else 1
             total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
             frac = ((d.get("downloaded_bytes") or 0) / total) if total else 0.0
-            job["stage"] = "audio" if (job["kind"] == "audio" or idx > 0) else "video"
-            overall = (idx + frac) / expected
+            if job["kind"] == "image":
+                job["stage"] = "image"
+            else:
+                job["stage"] = "audio" if (job["kind"] == "audio" or idx > 0) else "video"
+            overall = (idx + frac) / expected_streams()
             job["percent"] = max(job["percent"], min(overall * 90, 90.0))
         elif status == "finished":
             name = d.get("filename") or "stream"
             if name in streams:
-                expected = 2 if (job["platform"] == "youtube" and job["kind"] == "video") else 1
-                done_frac = (streams.index(name) + 1) / expected
+                done_frac = (streams.index(name) + 1) / expected_streams()
                 job["percent"] = max(job["percent"], done_frac * 90)
 
     return hook
@@ -289,7 +320,7 @@ def _run_job(job_id, url, platform, kind, quality):
         if use_fast_client:
             opts["extractor_args"] = {"youtube": {"player_client": ["android", "tv"]}}
         job["percent"] = 0.0
-        job["stage"] = "audio" if kind == "audio" else "video"
+        job["stage"] = kind if kind in ("audio", "image") else "video"
         with yt_dlp.YoutubeDL(opts) as ydl:
             ydl.download([url])
 
@@ -319,7 +350,8 @@ def _run_job(job_id, url, platform, kind, quality):
         shutil.rmtree(tmp, ignore_errors=True)
         return
 
-    files = [f for f in glob.glob(os.path.join(tmp, "*")) if not f.endswith((".part", ".ytdl"))]
+    files = sorted(f for f in glob.glob(os.path.join(tmp, "*"))
+                   if not f.endswith((".part", ".ytdl")))
     if not files:
         job["status"] = "error"
         job["error"] = (f"Video is longer than {MAX_DURATION // 3600} hours or "
@@ -327,7 +359,18 @@ def _run_job(job_id, url, platform, kind, quality):
         shutil.rmtree(tmp, ignore_errors=True)
         return
 
-    path = max(files, key=os.path.getsize)
+    if kind == "image" and len(files) > 1:
+        # Carousel: pack every photo into one ZIP for a single download.
+        job["stage"] = "merge"
+        job["percent"] = max(job["percent"], 95.0)
+        path = os.path.join(tmp, f"{platform}-{len(files)}-photos.zip")
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as zf:
+            for f in files:
+                zf.write(f, os.path.basename(f))
+        for f in files:
+            os.remove(f)
+    else:
+        path = max(files, key=os.path.getsize)
     job["path"] = path
     job["filename"] = os.path.basename(path)
     job["stage"] = "done"
@@ -415,8 +458,25 @@ def api_info():
     except Exception:
         return jsonify(error="Something went wrong. Please try again."), 500
 
-    if info.get("entries"):
-        return jsonify(error="Playlists and profiles are not supported. Paste a single video link."), 422
+    entries = [e for e in (info.get("entries") or []) if e]
+    media_type = classify_media(info)
+    items = []
+    if entries:
+        # A carousel/slideshow post (Instagram, TikTok) also arrives as
+        # entries, but each entry is one photo/video of the same post --
+        # unlike a playlist or profile, which stays unsupported.
+        is_carousel = platform in ("instagram", "tiktok") and all(
+            e.get("formats") or e.get("thumbnail") or e.get("duration") for e in entries
+        )
+        if not is_carousel:
+            return jsonify(error="Playlists and profiles are not supported. Paste a single video or photo link."), 422
+        media_type = "carousel"
+        items = [{"type": classify_media(e), "thumbnail": e.get("thumbnail")} for e in entries]
+        # Post-level title/uploader/thumbnail may live on the first entry.
+        for key in ("title", "uploader", "channel", "thumbnail", "upload_date",
+                    "like_count", "comment_count"):
+            if not info.get(key) and entries[0].get(key):
+                info[key] = entries[0][key]
 
     bump("lookups")
     formats = info.get("formats") or []
@@ -441,6 +501,9 @@ def api_info():
         max_minutes=MAX_DURATION // 60,
         max_hours=MAX_DURATION // 3600,
         qualities=[{"height": h, "size": estimate_size(formats, h)} for h in heights],
+        media_type=media_type,
+        image_count=len(items) if media_type == "carousel" else (1 if media_type == "image" else 0),
+        items=items,
     )
     with _info_cache_lock:
         _info_cache[url] = (_time.time(), payload)
@@ -508,8 +571,12 @@ def api_download_start():
     platform = detect_platform(url)
     if not platform:
         return jsonify(error="Please paste a valid YouTube, Instagram or TikTok link."), 400
-    if kind not in ("video", "audio"):
+    if kind not in ("video", "audio", "image"):
         kind = "video"
+    try:
+        count = max(1, min(int(data.get("count") or 1), 50))
+    except (TypeError, ValueError):
+        count = 1
 
     _cleanup_jobs()
     with _jobs_lock:
@@ -518,14 +585,20 @@ def api_download_start():
             return jsonify(error="The server is busy preparing other downloads. "
                                  "Please try again in a minute."), 429
         job_id = uuid.uuid4().hex
-        label = "MP3" if kind == "audio" else (f"{quality}p" if quality.isdigit() else "Best")
+        if kind == "image":
+            label = "Photo" if count == 1 else f"{count} photos"
+        elif kind == "audio":
+            label = "MP3"
+        else:
+            label = f"{quality}p" if quality.isdigit() else "Best"
         _jobs[job_id] = {
             "status": "working",
-            "stage": "audio" if kind == "audio" else "video",
+            "stage": kind if kind in ("audio", "image") else "video",
             "percent": 0.0,
             "label": label,
             "kind": kind,
             "platform": platform,
+            "expected_files": count if kind == "image" else 1,
             "error": None,
             "filename": None,
             "path": None,
