@@ -33,6 +33,12 @@ MAX_FILESIZE_MB = int(os.getenv("MAX_FILESIZE_MB", "500"))
 STATS_DB = os.getenv("STATS_DB", os.path.join(tempfile.gettempdir(), "stats.db"))
 # Render "Secret Files" are mounted at /etc/secrets/<filename>
 COOKIES_SRC = os.getenv("COOKIES_FILE", "/etc/secrets/cookies.txt")
+if not os.path.isfile(COOKIES_SRC):
+    # Local runs (Termux/laptop): a cookies.txt sitting next to app.py works
+    # too, no environment variable needed.
+    _local_cookies = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cookies.txt")
+    if os.path.isfile(_local_cookies):
+        COOKIES_SRC = _local_cookies
 
 limiter = Limiter(
     get_remote_address,
