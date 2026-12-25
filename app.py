@@ -164,13 +164,20 @@ def friendly_error(err: Exception) -> str:
         return "That video is private."
     if "login" in msg or "log in" in msg or "rate-limit" in msg:
         return "This platform requires a login for that content right now."
+    if ("instagram" in msg or "empty media response" in msg
+            or "not granting access" in msg or "checkpoint" in msg
+            or "feedback_required" in msg or "http error 429" in msg):
+        return ("Instagram is blocking this server right now (it often does "
+                "this to hosting servers, especially for photo posts). "
+                "Try the phone-hosted version, or add an Instagram "
+                "cookies.txt to the server.")
     if "unavailable" in msg or "not available" in msg or "removed" in msg:
         return "That video is unavailable."
     if "does not pass filter" in msg or "duration" in msg:
         return f"Videos longer than {MAX_DURATION // 3600} hours are not supported."
     if "larger than max-filesize" in msg or "file is larger" in msg:
         return f"That file is larger than the {MAX_FILESIZE_MB} MB limit."
-    return "Couldn't fetch that video. It may be private, removed, or restricted."
+    return "Couldn't fetch that post. It may be private, removed, or restricted."
 
 
 def estimate_size(formats, height):
